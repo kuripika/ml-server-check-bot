@@ -151,7 +151,7 @@ def render_welcome(u):
 
 @bot.message_handler(commands=["setwelcome"])
 def cmd_setwelcome(m):
-    if not _is_owner(m): return
+    if not _can_cfg(m): return
     raw = m.text or ""
     cm = re.match(r"^/\S+(?:[ \t]*\r?\n|[ \t]+)?", raw)
     body = raw[cm.end():] if cm else ""
@@ -194,7 +194,7 @@ def cmd_setwelcome(m):
 
 @bot.message_handler(commands=["forwardblock", "joineddelete", "leftdelete"])
 def cmd_toggle_mod(m):
-    if not _is_owner(m): return
+    if not _can_cfg(m): return
     cmd = (m.text or "").split()[0].lstrip("/").split("@")[0].lower()
     key_map = {
         "forwardblock": ("fwd_block_on", "🚫 Forward Block"),
@@ -210,29 +210,6 @@ def cmd_toggle_mod(m):
     st = "ON ✅" if DB.get(key, True) else "OFF ❌"
     bot.reply_to(m, f"{label}: <b>{st}</b>\nသုံးပုံ: <code>/{cmd} on</code> | <code>/{cmd} off</code>", parse_mode="HTML")
 
-@bot.message_handler(content_types=["new_chat_members"])
-def on_new_member(m):
-    dj = DB.get("joined_del_on", True)
-    if not DB.get("welcome_off"):
-        for u in (getattr(m, "new_chat_members", None) or []):
-            if getattr(u, "is_bot", False): continue
-            kw = {} if dj else {"reply_to_message_id": m.message_id}
-            try:
-                bot.send_message(m.chat.id, render_welcome(u), parse_mode="HTML", disable_web_page_preview=True, **kw)
-            except Exception:
-                try:
-                    bot.send_message(m.chat.id, render_welcome(u), parse_mode="HTML", disable_web_page_preview=True)
-                except Exception as e:
-                    print("WC_ERR:", e)
-    if dj and m.chat.type in ("group", "supergroup"):
-        try: bot.delete_message(m.chat.id, m.message_id)
-        except Exception as e: print("JDEL_ERR:", e)
-
-@bot.message_handler(content_types=["left_chat_member"])
-def on_left_member(m):
-    if DB.get("left_del_on", True) and m.chat.type in ("group", "supergroup"):
-        try: bot.delete_message(m.chat.id, m.message_id)
-        except Exception as e: print("LDEL_ERR:", e)
 
 def _fwd_hit(m):
     if not DB.get("fwd_block_on", True) or m.chat.type not in ("group", "supergroup"):
@@ -368,7 +345,7 @@ def cmd_shop_now(m):
 
 @bot.message_handler(commands=["setopen", "setclose"])
 def cmd_set_sched(m):
-    if not _is_owner(m): return
+    if not _can_cfg(m): return
     cmd = (m.text or "").split()[0].lstrip("/").split("@")[0].lower()
     key = "open" if cmd == "setopen" else "close"
     arg = re.sub(r"^/\S+", "", m.text or "", count=1).strip()
@@ -401,7 +378,7 @@ def cmd_set_sched(m):
 
 @bot.message_handler(commands=["setopentxt", "setclosetxt"])
 def cmd_set_stxt(m):
-    if not _is_owner(m): return
+    if not _can_cfg(m): return
     raw = m.text or ""
     cmd = raw.split()[0].lstrip("/").split("@")[0].lower()
     k = "tpl_open" if cmd == "setopentxt" else "tpl_close"
@@ -436,7 +413,7 @@ def cmd_set_stxt(m):
 
 @bot.message_handler(commands=["settz"])
 def cmd_settz(m):
-    if not _is_owner(m): return
+    if not _can_cfg(m): return
     try:
         v = float(re.sub(r"^/\S+", "", m.text or "", count=1).strip())
         if not (-12 <= v <= 14): raise ValueError()
@@ -513,7 +490,7 @@ def _fmt_rx(tpl, rx_k, u):
 
 @bot.message_handler(commands=["setreact"])
 def cmd_setreact(m):
-    if not _is_owner(m): return
+    if not _can_cfg(m): return
     raw = m.text or ""
     cm0 = re.match(r"^/\S+", raw)
     after = raw[cm0.end():] if cm0 else ""
@@ -569,7 +546,7 @@ def cmd_setreact(m):
 
 @bot.message_handler(commands=["reacts", "delreact", "clearreacts"])
 def cmd_rx_mgr(m):
-    if not _is_owner(m): return
+    if not _can_cfg(m): return
     raw = m.text or ""
     cmd = raw.split()[0].lstrip("/").split("@")[0].lower()
     rmap = DB.get("react_map") or {}
@@ -602,7 +579,7 @@ def cmd_rx_mgr(m):
 
 @bot.message_handler(commands=["setreactwho"])
 def cmd_rx_who(m):
-    if not _is_owner(m): return
+    if not _can_cfg(m): return
     arg = re.sub(r"^/\S+", "", m.text or "", count=1).strip().lower()
     if arg in ("admin", "all"):
         with DB_LOCK:
@@ -661,7 +638,7 @@ def try_autoreact(m):
 
 @bot.message_handler(commands=["autoreact"])
 def cmd_autoreact(m):
-    if not _is_owner(m): return
+    if not _can_cfg(m): return
     raw = m.text or ""
     cm0 = re.match(r"^/\S+", raw)
     after = raw[cm0.end():] if cm0 else ""
@@ -713,7 +690,7 @@ def cmd_autoreact(m):
 
 @bot.message_handler(commands=["delautoreact", "clearautoreact"])
 def cmd_delarx(m):
-    if not _is_owner(m): return
+    if not _can_cfg(m): return
     with DB_LOCK:
         DB.pop("arx_emoji", None)
         DB["arx_on"] = False
@@ -722,7 +699,7 @@ def cmd_delarx(m):
 
 @bot.message_handler(commands=["unreact"])
 def cmd_unreact(m):
-    if not _is_owner(m): return
+    if not _can_cfg(m): return
     rm = getattr(m, "reply_to_message", None)
     if not rm:
         bot.reply_to(m, "Reaction ဖျက်ချင်တဲ့ Post ကို Reply ထောက်ပြီး <code>/unreact</code> ပို့ပါ။", parse_mode="HTML")
@@ -751,7 +728,7 @@ if hasattr(bot, "channel_post_handler"):
 
 @bot.message_handler(commands=["filter"])
 def cmd_filter(m):
-    if not _is_owner(m): return
+    if not _can_cfg(m): return
     raw = m.text or ""
     cm = re.match(r"^/\S+(?:[ \t]*\r?\n|[ \t]+)", raw)
     if not cm:
@@ -795,7 +772,7 @@ def cmd_filter(m):
 
 @bot.message_handler(commands=["filters", "delfilter", "stop", "unfilter", "clearfilters"])
 def cmd_flt_mgr(m):
-    if not _is_owner(m): return
+    if not _can_cfg(m): return
     cmd = (m.text or "").split()[0].lstrip("/").split("@")[0].lower()
     fs = DB.get("filters") or {}
     if cmd == "filters":
@@ -959,7 +936,7 @@ def cmd_ml_srv(m):
 
 @bot.message_handler(commands=["setservertpl"])
 def cmd_set_srv_tpl(m):
-    if not _is_owner(m): return
+    if not _can_cfg(m): return
     raw = m.text or ""
     cm = re.match(r"^/\S+(?:[ \t]*\r?\n|[ \t]+)?", raw)
     body = raw[cm.end():] if cm else ""
@@ -1000,6 +977,289 @@ def on_edit_ml(m):
     try_ml_server(m, txt)
 # ML_SRV_END
 
+
+# FIX_EXTRA_START
+from concurrent.futures import ThreadPoolExecutor
+
+def _can_cfg(m):
+    uid = getattr(getattr(m, "from_user", None), "id", None)
+    if uid == OWNER_ID or (uid and uid in (DB.get("admins") or [])):
+        return True
+    if getattr(m, "chat", None) and m.chat.type in ("group", "supergroup"):
+        return _is_msg_admin(m)
+    return False
+
+@bot.message_handler(commands=["addadmin", "deladmin", "admins"])
+def cmd_admins(m):
+    if not _is_owner(m): return
+    cmd = (m.text or "").split()[0].lstrip("/").split("@")[0].lower()
+    arg = re.sub(r"^/\S+", "", m.text or "", count=1).strip()
+    if cmd == "admins":
+        ads = DB.get("admins") or []
+        bot.reply_to(m, f"👑 Owner: <code>{OWNER_ID}</code>\n👮 Admins: <code>{ads}</code>", parse_mode="HTML")
+        return
+    if not arg.isdigit():
+        rm = getattr(m, "reply_to_message", None)
+        uid = getattr(getattr(rm, "from_user", None), "id", None) if rm else None
+    else:
+        uid = int(arg)
+    if not uid:
+        bot.reply_to(m, f"သုံးပုံ: <code>/{cmd} 123456789</code> (သို့ User ကို Reply)", parse_mode="HTML")
+        return
+    with DB_LOCK:
+        ads = list(DB.get("admins") or [])
+        if cmd == "addadmin" and uid not in ads: ads.append(uid)
+        if cmd == "deladmin" and uid in ads: ads.remove(uid)
+        DB["admins"] = ads
+        save_db()
+    bot.reply_to(m, f"✅ Updated Admins: <code>{ads}</code>", parse_mode="HTML")
+
+def _parse_mp_status(raw):
+    si = (raw or {}).get("shop_info") or {}
+    shelves = {}
+    items = []
+    for g in (si.get("good_list") or []):
+        items.append(("", g))
+    for sh in (si.get("shelf_location") or []):
+        st = str(sh.get("title") or sh.get("name") or "").lower()
+        sid = sh.get("id")
+        if sid is not None: shelves[str(sid)] = st
+        for g in (sh.get("goods") or sh.get("good_list") or []):
+            items.append((st, g))
+    out, pri = {}, {}
+    def _set(k, val, p):
+        if p >= pri.get(k, -1):
+            out[k] = val
+            pri[k] = p
+    for sh_t, g in items:
+        tl = str(g.get("title") or g.get("name") or "").strip().lower()
+        sh_name = sh_t or shelves.get(str(g.get("shelf_location") or ""), "")
+        gl = g.get("goods_limit")
+        has_lim = isinstance(gl, dict) and ("reached_limit" in gl)
+        avail = (not bool(gl.get("reached_limit"))) if has_lim else True
+        if "twilight" in tl:
+            _set("twilight", avail, 2 if has_lim else 1)
+        elif "weekly" in tl and "elite" in tl:
+            _set("weekly_elite", avail, 2 if has_lim else 1)
+        elif "monthly" in tl and "epic" in tl:
+            _set("monthly_epic", avail, 2 if has_lim else 1)
+        is_2x = (
+            bool(re.search(r"(\d+)\s*\+\s*\1\b", tl))
+            or any(w in tl for w in ("double", "2x", "first"))
+            or any(w in sh_name for w in ("double", "2x", "first", "bonus"))
+            or (has_lim and ("diamond" in tl or re.fullmatch(r"\d+", tl)))
+        )
+        if is_2x:
+            mn = re.search(r"(?<!\d)(500|250|150|50)(?!\d)", tl)
+            if mn:
+                _set("d" + mn.group(1), avail, 2 if has_lim else 1)
+    return out, pri, bool(items)
+
+def check_ml_status(uid, zone):
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        f_ph = ex.submit(_mp_fetch_one, uid, zone, "PH")
+        f_ru = ex.submit(_mp_fetch_one, uid, zone, "RU")
+        r_ph, r_ru = f_ph.result(), f_ru.result()
+    src = r_ph if r_ph["ok"] else (r_ru if r_ru["ok"] else None)
+    if not src:
+        return None
+    s_ph, p_ph, has_ph = _parse_mp_status(r_ph.get("raw")) if r_ph["ok"] else ({}, {}, False)
+    s_ru, p_ru, has_ru = _parse_mp_status(r_ru.get("raw")) if r_ru["ok"] else ({}, {}, False)
+    merged = {}
+    has_any = has_ph or has_ru
+    for k in ("twilight", "weekly_elite", "monthly_epic", "d50", "d150", "d250", "d500"):
+        if k in s_ph and k in s_ru:
+            merged[k] = s_ph[k] if p_ph.get(k, 0) >= p_ru.get(k, 0) else s_ru[k]
+        elif k in s_ph:
+            merged[k] = s_ph[k]
+        elif k in s_ru:
+            merged[k] = s_ru[k]
+        else:
+            merged[k] = False if has_any else None
+    cc = r_ph["cc"] or r_ru["cc"]
+    reg = _CC_MAP.get(cc, cc) if cc else "Unknown"
+    return {"name": src["name"], "id": str(uid), "server": str(zone), "cc": cc, "region": reg, "st": merged}
+
+DEF_STATUS_TPL = (
+    "🔎 <b>Status Checker</b>\n"
+    "━━━━━━━━━━━━━━━\n"
+    "👤 Name : <code>{name}</code>\n"
+    "🆔 ID : <code>{id}</code>\n"
+    "🌐 Server : <code>({server})</code>\n"
+    "🏳️ Region : <b>{region}</b>\n"
+    "━━━━━━━━━━━━━━━\n"
+    "Twilight Pass : {twilight}\n"
+    "Weekly Elite Bundle : {weekly_elite}\n"
+    "Monthly Epic Bundle : {monthly_epic}\n\n"
+    "💎 <b>Double Diamonds (2x)</b>\n"
+    "• 50 Diamonds : {d50}\n"
+    "• 150 Diamonds : {d150}\n"
+    "• 250 Diamonds : {d250}\n"
+    "• 500 Diamonds : {d500}"
+)
+
+def _fmt_status(res):
+    tpl = DB.get("tpl_status") or DEF_STATUS_TPL
+    ok_ic = DB.get("ic_ok") or "✅"
+    no_ic = DB.get("ic_no") or "❌"
+    def _ic(v): return "❓" if v is None else (ok_ic if v else no_ic)
+    st = res["st"]
+    out = (
+        tpl.replace("{name}", esc(res["name"]))
+           .replace("{ign}", esc(res["name"]))
+           .replace("{id}", esc(res["id"]))
+           .replace("{server}", esc(res["server"]))
+           .replace("{zone}", esc(res["server"]))
+           .replace("{region}", esc(res["region"]))
+           .replace("{cc}", esc(res["cc"] or "??"))
+    )
+    for k in ("twilight", "weekly_elite", "monthly_epic", "d50", "d150", "d250", "d500"):
+        out = out.replace("{" + k + "}", _ic(st.get(k)))
+    return out
+
+def _send_status_pairs(m, pairs):
+    for uid, zone in pairs:
+        res = check_ml_status(uid, zone)
+        if not res:
+            bot.reply_to(m, f"❌ Account မတွေ့ပါ: <code>{esc(uid)} ({esc(zone)})</code>", parse_mode="HTML")
+            continue
+        txt = _fmt_status(res)
+        mk = json.dumps({"inline_keyboard": [[{"text": "📋 Copy", "copy_text": {"text": f"{uid} ({zone})"}}]]})
+        try:
+            bot.reply_to(m, txt, parse_mode="HTML", reply_markup=mk, disable_web_page_preview=True)
+        except Exception:
+            bot.reply_to(m, txt, parse_mode="HTML", disable_web_page_preview=True)
+
+def try_ml_status(m, txt):
+    if not re.match(r"^[./!](?:status|st)(?:@\S+)?(?:\s+|$)", txt or "", re.I):
+        return False
+    body = re.sub(r"^[./!](?:status|st)(?:@\S+)?", "", txt or "", count=1, flags=re.I).strip()
+    pairs = extract_ml_pairs(body)
+    if not pairs and getattr(m, "reply_to_message", None):
+        rm = m.reply_to_message
+        pairs = extract_ml_pairs(getattr(rm, "text", None) or getattr(rm, "caption", None) or "")
+    if not pairs:
+        bot.reply_to(m, "သုံးပုံ: <code>/status 881608624 12487</code> (သို့ Reply <code>/status</code>)", parse_mode="HTML")
+        return True
+    _send_status_pairs(m, pairs)
+    return True
+
+@bot.message_handler(commands=["status", "st"])
+def cmd_ml_status(m):
+    try_ml_status(m, m.text or "")
+
+@bot.message_handler(commands=["setstatustpl", "setok", "setno"])
+def cmd_status_cfg(m):
+    if not _can_cfg(m): return
+    raw = m.text or ""
+    cmd = raw.split()[0].lstrip("/").split("@")[0].lower()
+    cm = re.match(r"^/\S+(?:[ \t]*\r?\n|[ \t]+)?", raw)
+    body = raw[cm.end():] if cm else ""
+    rm = getattr(m, "reply_to_message", None)
+    k = {"setstatustpl": "tpl_status", "setok": "ic_ok", "setno": "ic_no"}[cmd]
+    if body.strip().lower() in ("reset", "default", "clear"):
+        with DB_LOCK:
+            DB.pop(k, None)
+            save_db()
+        bot.reply_to(m, f"✅ <code>/{cmd}</code> မူလပြန်ထားပြီးပါပြီ။", parse_mode="HTML")
+        return
+    if body.strip():
+        val = ent_html(raw, m.entities, _u16(raw[:cm.end()]))
+    elif rm and (getattr(rm, "text", None) or getattr(rm, "caption", None)):
+        val = ent_html(rm.text or rm.caption, rm.entities if rm.text else rm.caption_entities, 0)
+    else:
+        bot.reply_to(m, f"သုံးပုံ: <code>/{cmd} [စာသား/Emoji]</code> သို့ Reply / <code>reset</code>", parse_mode="HTML")
+        return
+    with DB_LOCK:
+        DB[k] = val
+        save_db()
+    bot.reply_to(m, f"✅ <code>/{cmd}</code> သိမ်းပြီး:\n{val}", parse_mode="HTML", disable_web_page_preview=True)
+
+_EV_SEEN = {}
+def _ev_once(kind, cid, uid):
+    now = time.time()
+    for k, ts in list(_EV_SEEN.items()):
+        if now - ts > 20:
+            _EV_SEEN.pop(k, None)
+    key = (kind, cid, uid)
+    if key in _EV_SEEN:
+        return False
+    _EV_SEEN[key] = now
+    return True
+
+@bot.message_handler(commands=["leaveban", "autoban"])
+def cmd_leaveban(m):
+    if not _can_cfg(m): return
+    arg = re.sub(r"^/\S+", "", m.text or "", count=1).strip().lower()
+    if arg in ("on", "off"):
+        with DB_LOCK:
+            DB["leave_ban_on"] = (arg == "on")
+            save_db()
+    st = "ON ✅" if DB.get("leave_ban_on", True) else "OFF ❌"
+    bot.reply_to(m, f"🔨 Leave Auto Ban: <b>{st}</b>\nသုံးပုံ: <code>/leaveban on</code> | <code>/leaveban off</code>", parse_mode="HTML")
+
+def _do_welcome_user(cid, u, reply_mid=None):
+    if DB.get("welcome_off") or not u or getattr(u, "is_bot", False):
+        return
+    if not _ev_once("wc", cid, u.id):
+        return
+    kw = {"reply_to_message_id": reply_mid} if reply_mid else {}
+    try:
+        bot.send_message(cid, render_welcome(u), parse_mode="HTML", disable_web_page_preview=True, **kw)
+    except Exception:
+        try:
+            bot.send_message(cid, render_welcome(u), parse_mode="HTML", disable_web_page_preview=True)
+        except Exception as e:
+            print("WC_ERR:", e)
+
+def _do_leave_ban(cid, u, actor_id=None):
+    if not DB.get("leave_ban_on", True) or not u or getattr(u, "is_bot", False):
+        return
+    if actor_id is not None and actor_id != u.id:
+        return
+    if _is_admin(cid, u.id):
+        return
+    if not _ev_once("lban", cid, u.id):
+        return
+    try:
+        bot.ban_chat_member(cid, u.id)
+    except Exception as e:
+        print("LBAN_ERR:", e)
+
+@bot.message_handler(content_types=["new_chat_members"])
+def on_new_member(m):
+    dj = DB.get("joined_del_on", True)
+    for u in (getattr(m, "new_chat_members", None) or []):
+        _do_welcome_user(m.chat.id, u, None if dj else m.message_id)
+    if dj and m.chat.type in ("group", "supergroup"):
+        try: bot.delete_message(m.chat.id, m.message_id)
+        except Exception as e: print("JDEL_ERR:", e)
+
+@bot.message_handler(content_types=["left_chat_member"])
+def on_left_member(m):
+    if m.chat.type in ("group", "supergroup"):
+        lu = getattr(m, "left_chat_member", None)
+        fu = getattr(m, "from_user", None)
+        _do_leave_ban(m.chat.id, lu, getattr(fu, "id", None))
+        if DB.get("left_del_on", True):
+            try: bot.delete_message(m.chat.id, m.message_id)
+            except Exception as e: print("LDEL_ERR:", e)
+
+if hasattr(bot, "chat_member_handler"):
+    @bot.chat_member_handler()
+    def on_chat_member_upd(u):
+        if u.chat.type not in ("group", "supergroup"):
+            return
+        old_st = getattr(u.old_chat_member, "status", "")
+        new_st = getattr(u.new_chat_member, "status", "")
+        usr = getattr(u.new_chat_member, "user", None)
+        actor = getattr(u, "from_user", None)
+        if old_st in ("left", "kicked") and new_st == "member":
+            _do_welcome_user(u.chat.id, usr)
+        elif old_st in ("member", "restricted") and new_st == "left":
+            _do_leave_ban(u.chat.id, usr, getattr(actor, "id", None))
+# FIX_EXTRA_END
+
 @bot.message_handler(commands=["start", "help"])
 def cmd_help(m):
     txt = (
@@ -1026,6 +1286,8 @@ def on_text(m):
         return
     if try_auto_calc(m, txt):
         return
+    if try_ml_status(m, txt):
+        return
     if try_ml_server(m, txt):
         return
     try_filter(m, txt)
@@ -1039,7 +1301,7 @@ if __name__ == "__main__":
         try:
             bot.infinity_polling(
                 timeout=30, long_polling_timeout=30,
-                allowed_updates=["message", "edited_message", "message_reaction", "channel_post"],
+                allowed_updates=["message", "edited_message", "message_reaction", "channel_post", "chat_member"],
             )
         except ApiTelegramException as e:
             if getattr(e, "error_code", None) == 409:
