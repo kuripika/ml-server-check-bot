@@ -1485,6 +1485,175 @@ def cmd_help(m):
     bot.reply_to(m, txt, parse_mode="HTML")
 # FINAL_PACK_END
 
+
+# REGION_API_START
+_REG_NAME_MAP = {
+    "myanmar": ("MM", "Myanmar (Burma)"), "burma": ("MM", "Myanmar (Burma)"),
+    "indonesia": ("ID", "Indonesia"), "malaysia": ("MY", "Malaysia"),
+    "singapore": ("SG", "Singapore"), "singapura": ("SG", "Singapore"),
+    "philippines": ("PH", "Philippines"), "filipina": ("PH", "Philippines"),
+    "thailand": ("TH", "Thailand"), "vietnam": ("VN", "Vietnam"),
+    "cambodia": ("KH", "Cambodia"), "kamboja": ("KH", "Cambodia"),
+    "laos": ("LA", "Laos"), "brunei": ("BN", "Brunei"),
+    "russia": ("RU", "Russia"), "rusia": ("RU", "Russia"),
+    "brazil": ("BR", "Brazil"), "brasil": ("BR", "Brazil"),
+    "united states": ("US", "United States"), "usa": ("US", "United States"),
+    "amerika serikat": ("US", "United States"), "turkey": ("TR", "Turkey"),
+    "turki": ("TR", "Turkey"), "japan": ("JP", "Japan"), "jepang": ("JP", "Japan"),
+    "south korea": ("KR", "South Korea"), "korea selatan": ("KR", "South Korea"),
+    "india": ("IN", "India"), "bangladesh": ("BD", "Bangladesh"),
+    "nepal": ("NP", "Nepal"), "pakistan": ("PK", "Pakistan"),
+    "china": ("CN", "China"), "tiongkok": ("CN", "China"),
+    "taiwan": ("TW", "Taiwan"), "hong kong": ("HK", "Hong Kong"),
+    "australia": ("AU", "Australia"), "united kingdom": ("GB", "United Kingdom"),
+    "inggris": ("GB", "United Kingdom"), "germany": ("DE", "Germany"),
+    "jerman": ("DE", "Germany"), "france": ("FR", "France"), "prancis": ("FR", "France"),
+    "canada": ("CA", "Canada"), "kanada": ("CA", "Canada"),
+}
+
+def _norm_reg(val):
+    s = re.sub(r"<[^>]+>", "", str(val or "")).strip()
+    if not s or s.lower() in ("unknown", "none", "null", "n/a", "-", "error", "undefined"):
+        return "", ""
+    up = s.upper()
+    if len(up) == 2 and up in _CC_MAP:
+        return up, _CC_MAP[up]
+    lo = s.lower()
+    if lo in _REG_NAME_MAP:
+        return _REG_NAME_MAP[lo]
+    for k, v in _REG_NAME_MAP.items():
+        if k in lo:
+            return v
+    return "", s
+
+def _reg_from_yanjie(uid, zone):
+    try:
+        r = requests.get(
+            "https://yanjiestore.com/submitt.php",
+            params={"ID": str(uid), "server": str(zone)},
+            headers={"User-Agent": _MP_HDR["User-Agent"]},
+            timeout=6,
+        )
+        if r.status_code != 200:
+            return "", ""
+        m = re.search(r"(?:Akun Dibuat Negara|Country|Region)\s*[:\-]\s*([^<\n\r]+)", r.text, re.I)
+        return _norm_reg(m.group(1)) if m else ("", "")
+    except Exception:
+        return "", ""
+
+def _reg_from_moogold(uid, zone):
+    try:
+        r = requests.post(
+            "https://moogold.com/wp-content/plugins/id-validation-new/id-validation-ajax.php",
+            data={
+                "attribute_amount": "Weekly Pass",
+                "text-5f6f144f8ffee": str(uid),
+                "text-1601115253775": str(zone),
+                "quantity": "1",
+                "add-to-cart": "15145",
+                "product_id": "15145",
+                "variation_id": "4690783",
+            },
+            headers={
+                "User-Agent": _MP_HDR["User-Agent"],
+                "Referer": "https://moogold.com/product/mobile-legends/",
+                "X-Requested-With": "XMLHttpRequest",
+            },
+            timeout=6,
+        )
+        if r.status_code != 200:
+            return "", ""
+        txt = r.text
+        try:
+            j = r.json()
+            txt = str(j.get("message") or j.get("data") or txt)
+        except Exception:
+            pass
+        m = re.search(r"(?:Country|Region|Server)\s*[:\-]\s*([^<\n\r]+)", txt, re.I)
+        if m and not re.fullmatch(r"\d+", m.group(1).strip()):
+            return _norm_reg(m.group(1))
+        return "", ""
+    except Exception:
+        return "", ""
+
+def _reg_from_isan(uid, zone):
+    try:
+        r = requests.get(
+            "https://api.isan.eu.org/nickname/ml",
+            params={"id": str(uid), "zone": str(zone)},
+            headers={"User-Agent": _MP_HDR["User-Agent"]},
+            timeout=6,
+        )
+        if r.status_code != 200:
+            return "", ""
+        j = r.json()
+        for k in ("country", "region", "reg", "create_country"):
+            if j.get(k):
+                cc, reg = _norm_reg(j.get(k))
+                if reg:
+                    return cc, reg
+        return "", ""
+    except Exception:
+        return "", ""
+
+def _fetch_region_multi(uid, zone):
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        futs = [
+            ex.submit(_reg_from_yanjie, uid, zone),
+            ex.submit(_reg_from_moogold, uid, zone),
+            ex.submit(_reg_from_isan, uid, zone),
+        ]
+        for f in futs:
+            try:
+                cc, reg = f.result()
+                if reg:
+                    return cc, reg
+            except Exception:
+                pass
+    return "", "Unknown"
+
+def check_ml_server(uid, zone):
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        f_ph = ex.submit(_mp_fetch_one, uid, zone, "PH")
+        f_ru = ex.submit(_mp_fetch_one, uid, zone, "RU")
+        f_rg = ex.submit(_fetch_region_multi, uid, zone)
+        r_ph, r_ru = f_ph.result(), f_ru.result()
+        cc, reg = f_rg.result()
+    src = r_ph if r_ph["ok"] else (r_ru if r_ru["ok"] else None)
+    if not src:
+        return None
+    if (not reg or reg == "Unknown") and (r_ph["cc"] or r_ru["cc"]):
+        c2, g2 = _norm_reg(r_ph["cc"] or r_ru["cc"])
+        if g2:
+            cc, reg = c2, g2
+    return {"name": src["name"], "id": str(uid), "server": str(zone), "cc": cc, "region": reg or "Unknown"}
+
+def check_ml_status(uid, zone):
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        f_ph = ex.submit(_mp_fetch_one, uid, zone, "PH")
+        f_ru = ex.submit(_mp_fetch_one, uid, zone, "RU")
+        f_rg = ex.submit(_fetch_region_multi, uid, zone)
+        r_ph, r_ru = f_ph.result(), f_ru.result()
+        cc, reg = f_rg.result()
+    src = r_ph if r_ph["ok"] else (r_ru if r_ru["ok"] else None)
+    if not src:
+        return None
+    s_ph, p_ph, has_ph = _parse_mp_status(r_ph.get("raw")) if r_ph["ok"] else ({}, {}, False)
+    s_ru, p_ru, has_ru = _parse_mp_status(r_ru.get("raw")) if r_ru["ok"] else ({}, {}, False)
+    merged = {}
+    has_any = has_ph or has_ru
+    for k in ("twilight", "weekly_elite", "monthly_epic", "d50", "d150", "d250", "d500"):
+        if k in s_ph and k in s_ru:
+            merged[k] = s_ph[k] if p_ph.get(k, 0) >= p_ru.get(k, 0) else s_ru[k]
+        elif k in s_ph:
+            merged[k] = s_ph[k]
+        elif k in s_ru:
+            merged[k] = s_ru[k]
+        else:
+            merged[k] = False if has_any else None
+    return {"name": src["name"], "id": str(uid), "server": str(zone), "cc": cc, "region": reg or "Unknown", "st": merged}
+# REGION_API_END
+
 @bot.message_handler(
     content_types=["text","photo","video","document","animation","audio","voice"],
     func=lambda m: bool(((getattr(m, "text", None) or getattr(m, "caption", None)) or "").strip())
