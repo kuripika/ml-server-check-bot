@@ -254,35 +254,6 @@ def calc_expr(expr):
         return f"{int(val):,}"
     return f"{round(val, 6):,}".rstrip("0").rstrip(".") if isinstance(val, float) else f"{val:,}"
 
-@bot.message_handler(commands=["calc", "calculator"])
-def cmd_calc(m):
-    arg = re.sub(r"^/\S+", "", m.text or "", count=1).strip()
-    if not arg:
-        bot.reply_to(m, "သုံးပုံ: <code>/calc 1250*3+500</code>", parse_mode="HTML")
-        return
-    try:
-        bot.reply_to(m, f"🧮 <code>{esc(arg)}</code> = <b>{esc(calc_expr(arg))}</b>", parse_mode="HTML")
-    except Exception:
-        bot.reply_to(m, "❌ တွက်ချက်မှု ပုံစံ မမှန်ပါ။")
-
-def try_auto_calc(m, txt):
-    if not getattr(m, "text", None):
-        return False
-    s = txt.strip().replace(",", "").replace("×", "*").replace("÷", "/").replace("−", "-")
-    if not s or len(s) > 80 or not re.fullmatch(r"[\d\s.()+\-*/%]+", s):
-        return False
-    if not re.search(r"\d\s*[+\-*/%]\s*[\d(]", s):
-        return False
-    if re.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", s):
-        return False
-    try:
-        res = calc_expr(s)
-        if res is None:
-            return False
-        bot.reply_to(m, f"= <b>{esc(res)}</b>", parse_mode="HTML")
-        return True
-    except Exception:
-        return False
 
 DEF_OPEN = "🟢 <b>Shop is now OPEN!</b>\nOrder တင်လို့ရပါပြီ။"
 DEF_CLOSE = "🔴 <b>Shop is now CLOSED!</b>\nဖွင့်ချိန်မှ ပြန်လည်ဆက်သွယ်ပေးပါ။"
@@ -926,13 +897,6 @@ def try_ml_server(m, txt):
     _send_srv_pairs(m, pairs)
     return True
 
-@bot.message_handler(commands=["ml", "check", "server", "srv"])
-def cmd_ml_srv(m):
-    pairs = extract_ml_pairs(m.text or "")
-    if not pairs:
-        bot.reply_to(m, "သုံးပုံ: <code>/ml 881608624 12487</code> သို့ <code>.ml 881608624 12487</code>", parse_mode="HTML")
-        return
-    _send_srv_pairs(m, pairs)
 
 @bot.message_handler(commands=["setservertpl"])
 def cmd_set_srv_tpl(m):
@@ -968,13 +932,7 @@ def cmd_set_srv_tpl(m):
             save_db()
         bot.reply_to(m, f"❌ Error: <code>{esc(e)}</code>", parse_mode="HTML")
 
-@bot.edited_message_handler(
-    content_types=["text", "photo", "video", "document"],
-    func=lambda m: bool(((getattr(m, "text", None) or getattr(m, "caption", None)) or "").strip())
-)
-def on_edit_ml(m):
-    txt = (getattr(m, "text", None) or getattr(m, "caption", None) or "").strip()
-    try_ml_server(m, txt)
+
 # ML_SRV_END
 
 
@@ -1260,20 +1218,272 @@ if hasattr(bot, "chat_member_handler"):
             _do_leave_ban(u.chat.id, usr, getattr(actor, "id", None))
 # FIX_EXTRA_END
 
+
+
+# FINAL_PACK_START
+def _copy_mk(val, use_cid=True):
+    lbl = DB.get("copy_btn_txt")
+    if lbl == "__OFF__":
+        return None
+    lbl = lbl or "📋 Copy"
+    btn = {"text": lbl, "copy_text": {"text": str(val)}}
+    cid = DB.get("copy_btn_cid")
+    if use_cid and cid:
+        btn["icon_custom_emoji_id"] = str(cid)
+    return json.dumps({"inline_keyboard": [[btn]]})
+
+def _reply_copy(m, txt, copy_val):
+    mk = _copy_mk(copy_val, use_cid=True)
+    try:
+        bot.reply_to(m, txt, parse_mode="HTML", reply_markup=mk, disable_web_page_preview=True)
+        return
+    except Exception:
+        pass
+    if DB.get("copy_btn_cid"):
+        try:
+            bot.reply_to(m, txt, parse_mode="HTML", reply_markup=_copy_mk(copy_val, use_cid=False), disable_web_page_preview=True)
+            return
+        except Exception:
+            pass
+    bot.reply_to(m, txt, parse_mode="HTML", disable_web_page_preview=True)
+
+@bot.message_handler(commands=["setcopy"])
+def cmd_setcopy(m):
+    if not _can_cfg(m): return
+    raw = m.text or ""
+    cm = re.match(r"^/\S+(?:[ \t]*\r?\n|[ \t]+)?", raw)
+    body = (raw[cm.end():] if cm else "").strip()
+    low = body.lower()
+    if low in ("reset", "default"):
+        with DB_LOCK:
+            DB.pop("copy_btn_txt", None)
+            DB.pop("copy_btn_cid", None)
+            save_db()
+        bot.reply_to(m, "✅ Copy ခလုတ် မူလ (<code>📋 Copy</code>) ပြန်ထားပြီးပါပြီ။", parse_mode="HTML")
+        return
+    if low in ("off", "hide", "none"):
+        with DB_LOCK:
+            DB["copy_btn_txt"] = "__OFF__"
+            DB.pop("copy_btn_cid", None)
+            save_db()
+        bot.reply_to(m, "✅ Copy ခလုတ် ပိတ်ပြီးပါပြီ။ (ပြန်ဖွင့်ရန် <code>/setcopy reset</code>)", parse_mode="HTML")
+        return
+    if not body:
+        cur = "OFF" if DB.get("copy_btn_txt") == "__OFF__" else (DB.get("copy_btn_txt") or "📋 Copy")
+        bot.reply_to(m, f"လက်ရှိ Copy ခလုတ်: <code>{esc(cur)}</code>\nသုံးပုံ: <code>/setcopy 🌸 Copy</code> | <code>off</code> | <code>reset</code>", parse_mode="HTML")
+        return
+    cid = None
+    start_u16 = _u16(raw[:cm.end()])
+    for e in (getattr(m, "entities", None) or []):
+        if e.type == "custom_emoji" and e.offset >= start_u16 and getattr(e, "custom_emoji_id", None):
+            cid = str(e.custom_emoji_id)
+            break
+    with DB_LOCK:
+        DB["copy_btn_txt"] = body[:32]
+        if cid: DB["copy_btn_cid"] = cid
+        else: DB.pop("copy_btn_cid", None)
+        save_db()
+    _reply_copy(m, f"✅ Copy ခလုတ် ပြောင်းပြီး: <code>{esc(body[:32])}</code>", "881608624 (12487)")
+
+def _mp_fetch_one(uid, zone, cc):
+    try:
+        r = requests.get(
+            _MP_URL,
+            params={
+                "app_id": "100000", "game_user_key": str(uid), "game_server_key": str(zone),
+                "country": cc, "language": "en", "network": "", "net": "",
+                "coupon_id": "", "shop_id": "1001",
+            },
+            headers=_MP_HDR, timeout=8,
+        )
+        j = r.json() if r.status_code == 200 else {}
+        data = j.get("data") or {}
+        ui = data.get("user_info") or {}
+        ok = (j.get("code") == 0 and ui.get("code") == 0 and bool(ui.get("user_name")))
+        reg = (
+            ui.get("create_role_country") or ui.get("create_country") or
+            ui.get("country_code") or ui.get("country") or
+            ui.get("reg_country") or ui.get("region") or data.get("country") or ""
+        )
+        return {"ok": ok, "name": str(ui.get("user_name") or "").strip(), "cc": str(reg).strip().upper(), "raw": data}
+    except Exception as e:
+        return {"ok": False, "name": "", "cc": "", "err": str(e)}
+
+def check_ml_server(uid, zone):
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        f_ph = ex.submit(_mp_fetch_one, uid, zone, "PH")
+        f_ru = ex.submit(_mp_fetch_one, uid, zone, "RU")
+        r_ph, r_ru = f_ph.result(), f_ru.result()
+    src = r_ph if r_ph["ok"] else (r_ru if r_ru["ok"] else None)
+    cc = r_ph["cc"] or r_ru["cc"]
+    if (not src) or (not cc):
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            f_br = ex.submit(_mp_fetch_one, uid, zone, "BR")
+            f_id = ex.submit(_mp_fetch_one, uid, zone, "ID")
+            r_br, r_id = f_br.result(), f_id.result()
+        if not src:
+            src = r_br if r_br["ok"] else (r_id if r_id["ok"] else None)
+        if not cc:
+            cc = r_br["cc"] or r_id["cc"]
+    if not src:
+        return None
+    reg = _CC_MAP.get(cc, cc) if cc else "Unknown"
+    return {"name": src["name"], "id": str(uid), "server": str(zone), "cc": cc, "region": reg}
+
+def _send_srv_pairs(m, pairs):
+    for uid, zone in pairs:
+        res = check_ml_server(uid, zone)
+        if not res:
+            bot.reply_to(m, f"❌ Account မတွေ့ပါ: <code>{esc(uid)} ({esc(zone)})</code>", parse_mode="HTML")
+            continue
+        _reply_copy(m, _fmt_srv(res), f"{uid} ({zone})")
+
+def _send_status_pairs(m, pairs):
+    for uid, zone in pairs:
+        res = check_ml_status(uid, zone)
+        if not res:
+            bot.reply_to(m, f"❌ Account မတွေ့ပါ: <code>{esc(uid)} ({esc(zone)})</code>", parse_mode="HTML")
+            continue
+        _reply_copy(m, _fmt_status(res), f"{uid} ({zone})")
+
+@bot.message_handler(commands=["ml", "check", "server", "srv"])
+def cmd_ml_srv(m):
+    pairs = extract_ml_pairs(m.text or "")
+    if not pairs and getattr(m, "reply_to_message", None):
+        rm = m.reply_to_message
+        pairs = extract_ml_pairs(getattr(rm, "text", None) or getattr(rm, "caption", None) or "")
+    if not pairs:
+        bot.reply_to(m, "သုံးပုံ: <code>/ml 881608624 12487</code> (သို့ Reply <code>/ml</code>)", parse_mode="HTML")
+        return
+    _send_srv_pairs(m, pairs)
+
+@bot.edited_message_handler(
+    content_types=["text", "photo", "video", "document"],
+    func=lambda m: bool(((getattr(m, "text", None) or getattr(m, "caption", None)) or "").strip())
+)
+def on_edit_ml(m):
+    txt = (getattr(m, "text", None) or getattr(m, "caption", None) or "").strip()
+    if try_ml_status(m, txt):
+        return
+    try_ml_server(m, txt)
+
+@bot.message_handler(commands=["calc", "calculator"])
+def cmd_calc(m):
+    arg = re.sub(r"^/\S+", "", m.text or "", count=1).strip().rstrip("=").strip()
+    if not arg:
+        bot.reply_to(m, "သုံးပုံ: <code>1+2</code> တိုက်ရိုက်ပို့ (သို့ <code>/calc (1000+500)*2</code>)", parse_mode="HTML")
+        return
+    try:
+        expr = re.sub(r"(?<=[\d\)])\s*[xX]\s*(?=[\d\(])", "*", arg)
+        res = calc_expr(expr)
+        _reply_copy(m, f"🧮 <code>{esc(arg)}</code> = <b>{esc(res)}</b>", str(res).replace(",", ""))
+    except Exception:
+        bot.reply_to(m, "❌ တွက်ချက်မှု ပုံစံ မမှန်ပါ။")
+
+def try_auto_calc(m, txt):
+    if not getattr(m, "text", None):
+        return False
+    raw_s = txt.strip()
+    if not raw_s or len(raw_s) > 80:
+        return False
+    if re.search(r"\d+\s*[\(\[]\d{4,6}[\)\]]", raw_s):
+        return False
+    if re.fullmatch(r"(?:[1-9]\d{6,11}[-/]\d{4,6}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/\d{2,4}|09[-\s]\d{6,10})", raw_s):
+        return False
+    disp = raw_s.rstrip("=").strip()
+    expr = re.sub(r"(?<=[\d\)])\s*[xX]\s*(?=[\d\(])", "*", disp)
+    norm = expr.replace(",", "").replace("×", "*").replace("÷", "/").replace("−", "-").replace("–", "-").replace("—", "-")
+    if not re.fullmatch(r"[\d\s.()+\-*/%]+", norm):
+        return False
+    if not re.search(r"[\d\)]\s*[+\-*/%]\s*[\d\(]", norm):
+        return False
+    try:
+        res = calc_expr(norm)
+        if res is None:
+            return False
+        sp = " = " if " " in disp else "="
+        _reply_copy(m, f"{esc(disp)}{sp}<code>{esc(res)}</code>", str(res).replace(",", ""))
+        return True
+    except Exception:
+        return False
+
+@bot.message_handler(commands=["settings", "config"])
+def cmd_settings(m):
+    if not _can_cfg(m): return
+    cid = str(m.chat.id if m.chat.type in ("group", "supergroup") else (DB.get("last_gp") or ""))
+    sc = (DB.get("sched") or {}).get(cid, {}) if cid else {}
+    yn = lambda v: "ON ✅" if v else "OFF ❌"
+    arx_cfg = DB.get("arx_emoji") or {}
+    arx_em = arx_cfg.get("em") or "-"
+    cp_lbl = "OFF ❌" if DB.get("copy_btn_txt") == "__OFF__" else (DB.get("copy_btn_txt") or "📋 Copy")
+    txt = (
+        "⚙️ <b>Bot3 Settings Overview</b>\n"
+        "━━━━━━━━━━━━━━━\n"
+        f"🚫 Forward Block : <b>{yn(DB.get('fwd_block_on', True))}</b>\n"
+        f"🧹 Joined Delete : <b>{yn(DB.get('joined_del_on', True))}</b>\n"
+        f"🧹 Left Delete : <b>{yn(DB.get('left_del_on', True))}</b>\n"
+        f"🔨 Leave Auto Ban : <b>{yn(DB.get('leave_ban_on', True))}</b>\n"
+        f"👋 Welcome : <b>{yn(not DB.get('welcome_off'))}</b>\n"
+        f"💬 React Reply : <b>{yn(not DB.get('react_off'))}</b> ({len(DB.get('react_map') or {})} rules | {DB.get('react_who','admin')})\n"
+        f"🤖 Auto React : <b>{yn(DB.get('arx_on'))}</b> ({esc(arx_em)} | {DB.get('arx_scope','gpch')})\n"
+        f"📌 Filters : <b>{len(DB.get('filters') or {})}</b> ခု\n"
+        f"🕒 Auto Open / Close : <code>{sc.get('open') or 'OFF'}</code> / <code>{sc.get('close') or 'OFF'}</code>\n"
+        f"🌍 Timezone : <code>UTC{DB.get('tz_offset', 6.5):+g}</code> (အခု <code>{_now_dt().strftime('%H:%M')}</code>)\n"
+        f"📋 Copy Button : <code>{esc(cp_lbl)}</code>\n"
+        f"👮 Extra Admins : <b>{len(DB.get('admins') or [])}</b> ဦး"
+    )
+    bot.reply_to(m, txt, parse_mode="HTML")
+
+@bot.message_handler(commands=["id", "myid"])
+def cmd_id(m):
+    u = getattr(m, "from_user", None)
+    rm = getattr(m, "reply_to_message", None)
+    lines = [
+        f"💬 Chat ID: <code>{m.chat.id}</code> (<code>{m.chat.type}</code>)",
+        f"👤 Your ID: <code>{getattr(u, 'id', '-')}</code>",
+    ]
+    if rm and getattr(rm, "from_user", None):
+        lines.append(f"↩️ Reply User ID: <code>{rm.from_user.id}</code>")
+    cids = []
+    for msg in (m, rm):
+        if not msg: continue
+        for e in (getattr(msg, "entities", None) or getattr(msg, "caption_entities", None) or []):
+            if e.type == "custom_emoji" and getattr(e, "custom_emoji_id", None):
+                if str(e.custom_emoji_id) not in cids:
+                    cids.append(str(e.custom_emoji_id))
+    if cids:
+        lines.append("✨ Custom Emoji IDs:\n" + "\n".join(f"• <code>{esc(c)}</code>" for c in cids[:10]))
+    bot.reply_to(m, "\n".join(lines), parse_mode="HTML")
+
 @bot.message_handler(commands=["start", "help"])
 def cmd_help(m):
     txt = (
-        "🤖 <b>Bot3 Commands</b>\n\n"
-        "• <code>/ml 881608624 12487</code> / <code>/setservertpl</code>\n"
-        "• <code>/forwardblock on|off</code> / <code>/joineddelete</code> / <code>/leftdelete</code>\n"
-        "• <code>/setwelcome [စာ]</code> (on/off/reset)\n"
-        "• <code>/open</code> / <code>/closed</code> / <code>/setopen</code> / <code>/setclose</code> / <code>/settz</code>\n"
-        "• <code>/setreact ❤️ done</code> / <code>/reacts</code> / <code>/delreact</code> / <code>/clearreacts</code>\n"
-        "• <code>/autoreact ❤️</code> / <code>del</code> / <code>where gp|ch|gpch|any</code> / Reply <code>/unreact</code>\n"
-        "• <code>/filter key reply</code> / <code>/filters</code> / <code>/delfilter</code> / <code>/clearfilters</code>\n"
-        "• <code>/calc 1250*3</code> (သို့ တိုက်ရိုက် <code>1+2</code>)"
+        "🤖 <b>Bot3 All-in-One Commands</b>\n"
+        "━━━━━━━━━━━━━━━\n"
+        "<b>🔎 MLBB Checkers</b>\n"
+        "• <code>/ml 881608624 12487</code> (သို့ တိုက်ရိုက် <code>ID (Server)</code>)\n"
+        "• <code>/status 881608624 12487</code> (သို့ <code>/st</code> / <code>.status</code>)\n"
+        "• <code>/setservertpl</code> | <code>/setstatustpl</code> | <code>/setok</code> | <code>/setno</code> | <code>/setcopy</code>\n\n"
+        "<b>🛡️ Group Moderation</b>\n"
+        "• <code>/forwardblock on|off</code> — Forward Block\n"
+        "• <code>/joineddelete on|off</code> — Joined Message ဖျက်\n"
+        "• <code>/leftdelete on|off</code> — Left Message ဖျက်\n"
+        "• <code>/leaveban on|off</code> — ထွက်သွားရင် Auto Ban\n"
+        "• <code>/setwelcome [စာ]</code> — Welcome (<code>on|off|reset</code>)\n\n"
+        "<b>🏪 Shop Open / Close</b>\n"
+        "• <code>/open</code> | <code>/closed</code> — ချက်ချင်း ဖွင့်/ပိတ်\n"
+        "• <code>/setopen 08:00</code> | <code>/setclose 23:00</code> — Auto Schedule\n"
+        "• <code>/setopentxt</code> | <code>/setclosetxt</code> | <code>/settz +6.5</code>\n\n"
+        "<b>✨ React &amp; Filter</b>\n"
+        "• <code>/setreact ❤️ done</code> | <code>/reacts</code> | <code>/delreact</code> | <code>/clearreacts</code> | <code>/setreactwho</code>\n"
+        "• <code>/autoreact ❤️</code> | <code>on|off|del</code> | <code>where gp|ch|gpch|any</code> | Reply <code>/unreact</code>\n"
+        "• <code>/filter key reply</code> | <code>/filters</code> | <code>/delfilter</code> | <code>/clearfilters</code>\n\n"
+        "<b>🧮 Tools &amp; Admin</b>\n"
+        "• <code>/calc 1250*3</code> (သို့ တိုက်ရိုက် <code>1+2</code>)\n"
+        "• <code>/settings</code> | <code>/id</code> | <code>/addadmin</code> | <code>/deladmin</code> | <code>/admins</code>"
     )
     bot.reply_to(m, txt, parse_mode="HTML")
+# FINAL_PACK_END
 
 @bot.message_handler(
     content_types=["text","photo","video","document","animation","audio","voice"],
