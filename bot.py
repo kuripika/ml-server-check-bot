@@ -7,7 +7,6 @@ from telebot.apihelper import ApiTelegramException
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
 OWNER_ID = 6838516297
-OWNER_IDS = {6838516297, 9089749759}
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "settings.json")
@@ -110,12 +109,12 @@ def ent_html(text, entities, start_u16=0):
     return "".join(out)
 
 def _is_owner(m):
-    return getattr(getattr(m, "from_user", None), "id", None) in OWNER_IDS
+    return getattr(getattr(m, "from_user", None), "id", None) == OWNER_ID
 
 def _is_admin(cid, uid):
     if not uid:
         return False
-    if uid in OWNER_IDS:
+    if uid == OWNER_ID:
         return True
     try:
         return bot.get_chat_member(cid, uid).status in ("creator", "administrator")
